@@ -173,6 +173,8 @@ class _NoticeResultIndex:
     # joint bidders lists one Tenderer per member; keeping only the first
     # (the historical bug) silently dropped the co-bidders.
     tpa_to_orgs: dict[str, list[str]] = field(default_factory=dict)
+    # TenderingParty ID → its own `cbc:Name`, when one is published.
+    tpa_to_name: dict[str, str] = field(default_factory=dict)
     tenders: dict[str, _TenderInfo] = field(default_factory=dict)
     # SettledContract ID → its dates (fallback path only).
     contract_dates: dict[str, _ContractDates] = field(default_factory=dict)
@@ -204,6 +206,19 @@ def _build_tpa_to_orgs(result_el: etree._Element) -> dict[str, list[str]]:
         if orgs:
             mapping[tpa_id] = orgs
     return mapping
+
+
+def _build_tpa_to_name(result_el: etree._Element) -> dict[str, str]:
+    """TenderingParty ID → its `cbc:Name`. A notice may list the same
+    TenderingParty twice, once bare (CP's 43688-2026 does): the first
+    non-empty name wins."""
+    names: dict[str, str] = {}
+    for tpa in result_el.findall("efac:TenderingParty", NS):
+        tpa_id = _ref_text(tpa, _CBC_ID)
+        name = _ref_text(tpa, "cbc:Name")
+        if tpa_id is not None and name is not None and tpa_id not in names:
+            names[tpa_id] = name
+    return names
 
 
 def _tender_rank(lt: etree._Element) -> int | None:
@@ -281,6 +296,7 @@ def _build_index(result_el: etree._Element) -> _NoticeResultIndex:
     contract_dates = _build_contract_dates(result_el)
     index = _NoticeResultIndex(
         tpa_to_orgs=_build_tpa_to_orgs(result_el),
+        tpa_to_name=_build_tpa_to_name(result_el),
         tenders=_build_tenders(result_el),
         contract_dates=contract_dates,
     )
@@ -391,6 +407,7 @@ def _awards_for_tender(
             rank=info.rank,
             is_winner=is_winner,
             tendering_party_id=info.tpa_ref,
+            tendering_party_name=index.tpa_to_name.get(info.tpa_ref),
             is_consortium_member=is_consortium,
             award_date_raw=dates.award_raw,
             tender_reference=info.tender_reference,

@@ -19,8 +19,11 @@ class LegalIdentifier:
 
 
 @dataclass
-class Organization:
-    """A party (buyer, contractor, etc.) referenced within a notice."""
+class Organization:  # pylint: disable=too-many-instance-attributes
+    """A party (buyer, contractor, etc.) referenced within a notice.
+
+    A flat record of what the notice publishes about the party, like
+    :class:`Award`: each field is a separate published datum."""
 
     org_id: str
     name: str
@@ -28,6 +31,12 @@ class Organization:
     legal_id: LegalIdentifier | None = None
     address: str | None = None
     nuts: str | None = None
+    # The address's city and postcode on their own (0.16), verbatim. The
+    # joined ``address`` cannot tell a city from a street, and a cleaning
+    # stage needs exactly that: an organisation whose city repeats its
+    # name ("Preencher", "Preencher") is the e-form's untouched template.
+    city: str | None = None
+    postal_zone: str | None = None
 
 
 @dataclass
@@ -87,6 +96,13 @@ class Award:  # pylint: disable=too-many-instance-attributes
     # them (a loser is not party to the settled contract).
     is_winner: bool = True
     tendering_party_id: str | None = None
+    # The TenderingParty's own `cbc:Name` (0.16), verbatim: the name the
+    # buyer gave the winning bid. Usually it repeats the tenderer's
+    # organisation name or names a consortium; sometimes it is the only
+    # real name in the notice, when the tenderer organisation was left as
+    # the form's placeholder (CP's 117-train award, TED 43688-2026: name
+    # "Preencher", registration 0000000; the TenderingParty names Alstom).
+    tendering_party_name: str | None = None
     # True when this contractor bid as part of a multi-member
     # TenderingParty (consortium). Every member of the consortium carries
     # the SAME `value` — the full tender price, which is not divisible

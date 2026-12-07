@@ -354,6 +354,8 @@ def _extract_awards_oldgen(form, notice_country, organizations) -> list[Award]:
                 country=_country(block, notice_country),
                 legal_id=_legal_id(block),
                 address=_text(_first(block, "ADDRESS")),
+                city=_text(_first(block, "TOWN")),
+                postal_zone=_text(_first(block, "POSTAL_CODE")),
             )
             awards.append(
                 Award(
@@ -435,6 +437,8 @@ def _extract_awards(form, notice_country, organizations) -> list[Award]:
                 country=_country(addr, notice_country),
                 legal_id=_legal_id(addr),
                 address=_text(_first(addr, "ADDRESS")),
+                city=_text(_first(addr, "TOWN")),
+                postal_zone=_text(_first(addr, "POSTAL_CODE")),
             )
             awards.append(
                 Award(
