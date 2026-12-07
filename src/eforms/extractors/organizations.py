@@ -58,12 +58,12 @@ def extract_organizations(
         else:
             legal_id = None
 
-        address_parts = []
+        address_fields: dict[str, str] = {}
         for tag in ("cbc:StreetName", "cbc:CityName", "cbc:PostalZone"):
             el = company.find(f"cac:PostalAddress/{tag}", NS)
-            if el is not None and el.text:
-                address_parts.append(el.text.strip())
-        address = ", ".join(address_parts) if address_parts else None
+            if el is not None and el.text and el.text.strip():
+                address_fields[tag] = el.text.strip()
+        address = ", ".join(address_fields.values()) or None
 
         # eForms tags the NUTS code with listName='nuts' on the address's
         # CountrySubentityCode element. Buyers (contracting authorities)
@@ -85,6 +85,8 @@ def extract_organizations(
             legal_id=legal_id,
             address=address,
             nuts=nuts,
+            city=address_fields.get("cbc:CityName"),
+            postal_zone=address_fields.get("cbc:PostalZone"),
         )
     return result
 
