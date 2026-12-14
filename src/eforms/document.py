@@ -45,6 +45,7 @@ _DROPPED = frozenset({
     "UBLVersionID", "ProfileID", "Signature",
 })
 _EMAILS = frozenset({"ElectronicMail", "E_MAIL"})
+_STREETS = frozenset({"StreetName", "AdditionalStreetName", "AddressLine"})
 _PARAGRAPHS = frozenset({"P", "FT", "BR"})
 #: Attributes that say nothing of their own: who maintains a code list, and
 #: the kind of id an id is ("organization", "Lot").
@@ -103,6 +104,29 @@ def _is_natural_person(element: etree._Element) -> bool:
                for child in _children(element))
 
 
+def _is_left_out(parent: str, name: str, home: bool) -> bool:
+    """``home``: in the address of an organisation that is a person."""
+    return (name in _DROPPED or (parent, name) == ("Contact", "Name")
+            or (home and name in _STREETS))
+
+
+def _one_or_list(name: str, values: list[Any]) -> dict[str, Any]:
+    if not values:
+        return {}
+    return {name: values if len(values) > 1 else values[0]}
+
+
+def _email_domains(group: list[etree._Element]) -> dict[str, Any]:
+    return _one_or_list("EmailDomain", list(dict.fromkeys(
+        filter(None, (email_domain(e.text) for e in group)))))
+
+
+def _country_of_residence(group: list[etree._Element]) -> dict[str, Any]:
+    country = next((c.text.strip() for e in group for c in e.iter("{*}IdentificationCode")
+                    if c.text), None)
+    return {"ResidenceAddress": {"Country": country}} if country else {}
+
+
 class _Converter:
     """One notice's tree, with the language its texts are read in."""
 
@@ -142,31 +166,22 @@ class _Converter:
         groups: dict[str, list[etree._Element]] = {}
         for child in _children(element):
             groups.setdefault(local_name(child), []).append(child)
-        name = local_name(element)
         out: dict[str, Any] = {}
-        for key, group in groups.items():
-            if key in _DROPPED or (key == "Name" and name == "Contact"):
-                continue
-            if key in _EMAILS:
-                domains = list(dict.fromkeys(filter(None, (email_domain(e.text) for e in group))))
-                if domains:
-                    out["EmailDomain"] = domains if len(domains) > 1 else domains[0]
-                continue
-            if key == _EXTENSION[0]:
-                out.update(self._extension(group))
-                continue
-            if key == "ResidenceAddress":
-                country = next((c for e in group for c in e.iter("{*}IdentificationCode")), None)
-                if country is not None and country.text:
-                    out[key] = {"Country": country.text.strip()}
-                continue
-            if home and key in ("StreetName", "AdditionalStreetName", "AddressLine"):
-                continue
-            values = [self.value(e, home=home) for e in self._one_language(group)]
-            values = [v for v in values if v != {}]
-            if values:
-                out[key] = values if len(values) > 1 else values[0]
+        for name, group in groups.items():
+            if not _is_left_out(local_name(element), name, home):
+                out.update(self._member(name, group, home))
         return out
+
+    def _member(self, name: str, group: list[etree._Element], home: bool) -> dict[str, Any]:
+        """One name's elements, under the key they are kept at."""
+        if name in _EMAILS:
+            return _email_domains(group)
+        if name == _EXTENSION[0]:
+            return self._extension(group)
+        if name == "ResidenceAddress":
+            return _country_of_residence(group)
+        values = [self.value(e, home=home) for e in self._one_language(group)]
+        return _one_or_list(name, [v for v in values if v != {}])
 
     def _extension(self, wrappers: list[etree._Element]) -> dict[str, Any]:
         """What eForms adds, without the four elements around it."""
