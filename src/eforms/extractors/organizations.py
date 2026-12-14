@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from lxml import etree
 
+from ..document import email_domain
 from ..models import LegalIdentifier, Organization
 from ..namespaces import NS
 
@@ -10,6 +11,75 @@ _ORG_PATH = (
     ".//ext:UBLExtensions/ext:UBLExtension/ext:ExtensionContent/"
     "efext:EformsExtension/efac:Organizations/efac:Organization"
 )
+
+
+_OWNER_PATH = (
+    ".//ext:UBLExtensions/ext:UBLExtension/ext:ExtensionContent/"
+    "efext:EformsExtension/efac:Organizations/efac:UltimateBeneficialOwner"
+)
+#: Where a notice names an organisation by its id, and as what.
+_ROLE_PATHS = (
+    ("buyer", ".//cac:ContractingParty/cac:Party/cac:PartyIdentification/cbc:ID"),
+    ("service_provider",
+     ".//cac:ServiceProviderParty/cac:Party/cac:PartyIdentification/cbc:ID"),
+    ("subcontractor", ".//efac:TenderingParty/efac:SubContractor/cbc:ID"),
+    ("signatory", ".//cac:SignatoryParty/cac:PartyIdentification/cbc:ID"),
+    ("review", ".//cac:AppealReceiverParty/cac:PartyIdentification/cbc:ID"),
+    ("review_information", ".//cac:AppealInformationParty/cac:PartyIdentification/cbc:ID"),
+    ("mediation", ".//cac:MediationParty/cac:PartyIdentification/cbc:ID"),
+    ("information", ".//cac:AdditionalInformationParty/cac:PartyIdentification/cbc:ID"),
+    ("documents", ".//cac:DocumentProviderParty/cac:PartyIdentification/cbc:ID"),
+    ("financing", ".//cac:FinancingParty/cac:PartyIdentification/cbc:ID"),
+    ("payer", ".//cac:PayerParty/cac:PartyIdentification/cbc:ID"),
+)
+
+
+def _read(element: etree._Element, path: str) -> str | None:
+    found = element.find(path, NS)
+    return (found.text.strip() or None) if found is not None and found.text else None
+
+
+def _flag(element: etree._Element, path: str) -> bool | None:
+    return {"true": True, "1": True, "false": False, "0": False}.get(
+        (_read(element, path) or "").lower())
+
+
+def _owner_countries(root: etree._Element) -> dict[str, list[str]]:
+    """Beneficial owner id -> the nationalities published for them."""
+    return {
+        owner_id: [e.text.strip() for e in owner.findall("{*}Nationality/cbc:NationalityID", NS)
+                   if e.text and e.text.strip()]
+        for owner in root.findall(_OWNER_PATH, NS)
+        if (owner_id := _read(owner, "cbc:ID"))
+    }
+
+
+def _touchpoints(root: etree._Element) -> dict[str, str]:
+    """A touch point's id -> the organisation it belongs to."""
+    found = {}
+    for org in root.findall(_ORG_PATH, NS):
+        org_id = _read(org, "efac:Company/cac:PartyIdentification/cbc:ID")
+        for point in org.findall("efac:TouchPoint/cac:PartyIdentification/cbc:ID", NS):
+            if org_id and point.text:
+                found[point.text.strip()] = org_id
+    return found
+
+
+def add_roles(root: etree._Element, organizations: dict[str, Organization], awards) -> None:
+    """What each organisation does in the notice. Who won is read off the
+    awards: naming a tenderer is not naming a winner (Award.is_winner)."""
+    points = _touchpoints(root)
+    roles: dict[str, list[str]] = {}
+    for role, path in _ROLE_PATHS:
+        for element in root.findall(path, NS):
+            said = (element.text or "").strip()
+            roles.setdefault(points.get(said, said), []).append(role)
+    for award in awards:
+        roles.setdefault(award.contractor_org_id, []).append(
+            "winner" if award.is_winner else "tenderer")
+    for org_id, held in roles.items():
+        if org_id in organizations:
+            organizations[org_id].roles = tuple(dict.fromkeys(held))
 
 
 def extract_organizations(
@@ -22,6 +92,7 @@ def extract_organizations(
     # locals correspond 1-to-1 to schema fields, splitting them off
     # buys no clarity.
     result: dict[str, Organization] = {}
+    owners = _owner_countries(root)
     for org_el in root.findall(_ORG_PATH, NS):
         company = org_el.find("efac:Company", NS)
         if company is None:
@@ -87,6 +158,16 @@ def extract_organizations(
             nuts=nuts,
             city=address_fields.get("cbc:CityName"),
             postal_zone=address_fields.get("cbc:PostalZone"),
+            street=address_fields.get("cbc:StreetName"),
+            website=_read(company, "cbc:WebsiteURI"),
+            email_domain=email_domain(_read(company, "cac:Contact/cbc:ElectronicMail")),
+            size=_read(company, "efbc:CompanySizeCode"),
+            listed=_flag(org_el, "efbc:ListedOnRegulatedMarketIndicator"),
+            natural_person=_flag(org_el, "efbc:NaturalPersonIndicator"),
+            owner_countries=tuple(dict.fromkeys(
+                country
+                for e in org_el.findall("efac:UltimateBeneficialOwner/cbc:ID", NS) if e.text
+                for country in owners.get(e.text.strip(), ()))),
         )
     return result
 

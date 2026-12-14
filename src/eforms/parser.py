@@ -35,7 +35,7 @@ from .extractors.integrity import (
     extract_is_framework,
     extract_submission_deadline,
 )
-from .extractors.organizations import extract_buyer_org_id, extract_organizations
+from .extractors.organizations import add_roles, extract_buyer_org_id, extract_organizations
 from .extractors.procedure import (
     extract_cpv_main,
     extract_description,
@@ -68,6 +68,7 @@ def parse(xml_bytes: bytes) -> Notice:
         award.submission_totals = lot_totals.get(award.lot_id, ())
         award.tenders_received = (
             award.submission_totals[0] if award.submission_totals else None)
+    add_roles(root, orgs, awards)
     eu_funded, funding_programme = extract_eu_funding(root)
     back_link = extract_changed_notice_identifier(root)
     modifies_publication_number, modifies_notice_id = split_back_link(back_link)

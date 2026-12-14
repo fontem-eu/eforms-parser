@@ -37,6 +37,23 @@ class Organization:  # pylint: disable=too-many-instance-attributes
     # name ("Preencher", "Preencher") is the e-form's untouched template.
     city: str | None = None
     postal_zone: str | None = None
+    # ── The rest of what a notice says of a party (0.17) ─────────────
+    street: str | None = None
+    website: str | None = None
+    # Of the contact's e-mail address, the domain only.
+    email_domain: str | None = None
+    # BT-165 `efbc:CompanySizeCode` ("micro", "small", "medium", "large",
+    # "sme"); legacy TED says only "sme" or "large" (SME / NO_SME).
+    size: str | None = None
+    # BT-746, and BT-633 (the party is a person, not a company).
+    listed: bool | None = None
+    natural_person: bool | None = None
+    # BT-706, the nationalities of its beneficial owners ("FRA"), in order.
+    owner_countries: tuple[str, ...] = ()
+    # What it does in the notice: "buyer", "winner", "tenderer",
+    # "subcontractor", "signatory", "review", "mediation", "information",
+    # "documents", "service_provider", "financing", "payer".
+    roles: tuple[str, ...] = ()
 
 
 @dataclass
