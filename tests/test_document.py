@@ -10,7 +10,8 @@ from eforms.parser import parse
 
 FIXTURES = Path(__file__).parent / "fixtures"
 EFORMS = (
-    b'<ContractAwardNotice xmlns="urn:oasis:names:specification:ubl:schema:xsd:ContractAwardNotice-2"'
+    b'<ContractAwardNotice'
+    b' xmlns="urn:oasis:names:specification:ubl:schema:xsd:ContractAwardNotice-2"'
     b' xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"'
     b' xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"'
     b' xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2"'
@@ -33,7 +34,8 @@ ORGANIZATIONS = b"""<ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent>
     <cbc:PostalZone>100 00</cbc:PostalZone></cac:PostalAddress>
    <cac:PartyLegalEntity><cbc:CompanyID schemeName="national">43005560</cbc:CompanyID></cac:PartyLegalEntity>
    <cac:Contact><cbc:Name>Jan Novak</cbc:Name><cbc:JobTitle>Head</cbc:JobTitle>
-    <cbc:Telephone>+420 267226111</cbc:Telephone><cbc:ElectronicMail>jan.novak@PORR.cz</cbc:ElectronicMail></cac:Contact>
+    <cbc:Telephone>+420 267226111</cbc:Telephone>
+    <cbc:ElectronicMail>jan.novak@PORR.cz</cbc:ElectronicMail></cac:Contact>
   </efac:Company></efac:Organization>
  <efac:Organization>
   <efbc:NaturalPersonIndicator>true</efbc:NaturalPersonIndicator>
