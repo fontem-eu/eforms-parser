@@ -24,6 +24,7 @@ from dataclasses import dataclass
 
 from lxml import etree
 
+from .document import email_domain
 from .languages import to_iso639_1
 from .models import Award, LegalIdentifier, Notice, Organization
 
@@ -102,6 +103,37 @@ def _legal_id(block) -> LegalIdentifier | None:
     """Legacy contractor/buyer national registration id, when present."""
     val = _text(_first(block, "NATIONALID"))
     return LegalIdentifier(value=val, scheme_name="NATIONAL") if val else None
+
+
+def _size(contractor) -> str | None:
+    """``SME`` / ``NO_SME``, a tick box beside the contractor's address."""
+    if _first(contractor, "NO_SME") is not None:
+        return "large"
+    return "sme" if _first(contractor, "SME") is not None else None
+
+
+def _organization(  # pylint: disable=too-many-arguments
+    org_id: str, name: str, block, notice_country, *, role: str, size: str | None = None,
+) -> Organization:
+    """An address block of any legacy dialect. The block may hold a second
+    address (a buyer's contact for documents): the first of each field is
+    the organisation's own."""
+    nuts = _first(block, "NUTS")
+    return Organization(
+        org_id=org_id,
+        name=name,
+        country=_country(block, notice_country),
+        legal_id=_legal_id(block),
+        address=_text(_first(block, "ADDRESS")),
+        nuts=nuts.get("CODE") if nuts is not None else None,
+        city=_text(_first(block, "TOWN")),
+        postal_zone=_text(_first(block, "POSTAL_CODE")),
+        street=_text(_first(block, "ADDRESS")),
+        website=_text(_first(block, "URL")) or _text(_first(block, "URL_GENERAL")),
+        email_domain=email_domain(_text(_first(block, "E_MAIL"))),
+        size=size,
+        roles=(role,),
+    )
 
 
 def _pick_form(root):
@@ -223,13 +255,7 @@ def _extract_buyer(form, notice_country, organizations) -> str | None:
     name = _text(_first(block, "OFFICIALNAME")) if block is not None else None
     if not name:
         return None
-    organizations["buyer"] = Organization(
-        org_id="buyer",
-        name=name,
-        country=_country(block, notice_country),
-        legal_id=_legal_id(block),
-        address=_text(_first(block, "ADDRESS")),
-    )
+    organizations["buyer"] = _organization("buyer", name, block, notice_country, role="buyer")
     return "buyer"
 
 
@@ -264,16 +290,16 @@ def _award_value(award_contract) -> _Money:
     return _Money(value=_num(txt), currency=el.get("CURRENCY"), raw=txt)
 
 
-def _named_contractors(award_contract) -> list[tuple[object, str]]:
-    """(address block, name) for each winner that actually names itself."""
-    out: list[tuple[object, str]] = []
+def _named_contractors(award_contract) -> list[tuple[object, str, str | None]]:
+    """(address block, name, size) for each winner that actually names itself."""
+    out: list[tuple[object, str, str | None]] = []
     for contractor in _local(award_contract, "CONTRACTOR"):
         addr = _first(contractor, "ADDRESS_CONTRACTOR")
         name = _text(
             _first(addr if addr is not None else contractor, "OFFICIALNAME")
         )
         if name:
-            out.append((addr, name))
+            out.append((addr, name, _size(contractor)))
     return out
 
 
@@ -348,15 +374,8 @@ def _extract_awards_oldgen(form, notice_country, organizations) -> list[Award]:
         sole_winner = len(named) == 1
         for block, name in named:
             org_id = f"contractor-{len(awards)}"
-            organizations[org_id] = Organization(
-                org_id=org_id,
-                name=name,
-                country=_country(block, notice_country),
-                legal_id=_legal_id(block),
-                address=_text(_first(block, "ADDRESS")),
-                city=_text(_first(block, "TOWN")),
-                postal_zone=_text(_first(block, "POSTAL_CODE")),
-            )
+            organizations[org_id] = _organization(
+                org_id, name, block, notice_country, role="winner")
             awards.append(
                 Award(
                     lot_id=org_id,
@@ -400,13 +419,7 @@ def _extract_buyer_oldgen(form, notice_country, organizations) -> str | None:
     name = _org_name(block)
     if not name:
         return None
-    organizations["buyer"] = Organization(
-        org_id="buyer",
-        name=name,
-        country=_country(block, notice_country),
-        legal_id=_legal_id(block),
-        address=_text(_first(block, "ADDRESS")),
-    )
+    organizations["buyer"] = _organization("buyer", name, block, notice_country, role="buyer")
     return "buyer"
 
 
@@ -429,17 +442,10 @@ def _extract_awards(form, notice_country, organizations) -> list[Award]:
         # the value; the bidder count is a property of the lot, so every award
         # of this contract legitimately reports it.
         sole_winner = len(named) == 1
-        for addr, name in named:
+        for addr, name, size in named:
             org_id = f"contractor-{len(awards)}"
-            organizations[org_id] = Organization(
-                org_id=org_id,
-                name=name,
-                country=_country(addr, notice_country),
-                legal_id=_legal_id(addr),
-                address=_text(_first(addr, "ADDRESS")),
-                city=_text(_first(addr, "TOWN")),
-                postal_zone=_text(_first(addr, "POSTAL_CODE")),
-            )
+            organizations[org_id] = _organization(
+                org_id, name, addr, notice_country, role="winner", size=size)
             awards.append(
                 Award(
                     lot_id=lot_no or org_id,
