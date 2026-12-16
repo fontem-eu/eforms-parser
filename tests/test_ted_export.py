@@ -5,6 +5,7 @@ a trimmed ``F20_2014`` contract-modification form, wrapped in the
 R2.0.9 default namespace so the tests also prove the parser's
 namespace-agnostic (``local-name()``) navigation.
 """
+import re
 from pathlib import Path
 
 from lxml import etree
@@ -387,3 +388,59 @@ def test_the_title_language_falls_back_to_lg_orig():
 def test_a_real_legacy_notice_carries_its_title_language():
     notice = parse(_fixture(CONSORTIUM))
     assert notice.title_lang == "hu" and notice.notice_language == "HU"
+
+
+# ── title and place of performance (0.18) ───────────────────────────
+# The forms before 2014 (R2.0.7/R2.0.8, published until 2018) call the
+# title TITLE_CONTRACT; the place of performance is TED's own coding of it,
+# else the form's, never the buyer's address.
+
+def test_an_oldgen_notice_has_its_title():
+    notice = parse(_fixture(OLDGEN))
+    assert notice.title == ("Budowa centrum bezpieczeństwa, autoryzacji i łączności "
+                            "dla potrzeb Systemu Pobyt v.2")
+    assert notice.title_lang == "pl"
+
+
+def test_a_title_in_paragraphs_reads_as_one_line():
+    xml = _fixture(OLDGEN).replace(
+        b"<TITLE_CONTRACT><P>Budowa", b"<TITLE_CONTRACT><P>Lot A</P><P>Budowa")
+    assert parse(xml).title.startswith("Lot A Budowa centrum")
+
+
+def test_a_bare_country_is_no_place_of_performance():
+    assert parse(_fixture(OLDGEN)).nuts is None
+
+
+def test_an_oldgen_place_comes_from_teds_coding_then_the_form():
+    coded = _fixture(OLDGEN).replace(b'<ORIGINAL_NUTS CODE="PL">', b'<ORIGINAL_NUTS CODE="PL911">')
+    assert parse(coded).nuts == "PL911"
+    form = _fixture(OLDGEN).replace(b'<NUTS CODE="PL"></NUTS>', b'<NUTS CODE="pl127 "></NUTS>')
+    assert parse(form).nuts == "PL127"
+
+
+def test_a_2014_form_place_is_teds_performance_nuts():
+    assert parse(_fixture(CONSORTIUM)).nuts == "HU311"
+    assert parse(_fixture(SOLE_WINNER)).nuts == "HU211"
+
+
+def test_the_buyers_address_is_not_the_place_of_performance():
+    xml = MODIFICATION_F20.replace(b'<COUNTRY VALUE="RO"/>\n        </ADDRESS_CONTRACTING_BODY>',
+                                   b'<NUTS CODE="RO122"/><COUNTRY VALUE="RO"/>\n'
+                                   b'        </ADDRESS_CONTRACTING_BODY>')
+    assert b"RO122" in xml
+    assert parse_ted_export(_root(xml)).nuts is None
+    lot = xml.replace(b"<CPV_MAIN>", b'<OBJECT_DESCR><NUTS CODE="RO121"/></OBJECT_DESCR><CPV_MAIN>')
+    assert parse_ted_export(_root(lot)).nuts == "RO121"
+
+
+def test_an_award_without_a_title_takes_its_one_awarded_contracts():
+    bare = re.sub(rb"<TITLE_CONTRACT>.*?</TITLE_CONTRACT>", b"", _fixture(OLDGEN))
+    assert parse(bare).title is None
+    one = bare.replace(b"<AWARD_OF_CONTRACT>",
+                       b"<AWARD_OF_CONTRACT><CONTRACT_TITLE><P>Serwery</P></CONTRACT_TITLE>")
+    assert parse(one).title == "Serwery"
+    two = one.replace(b"</AWARD_OF_CONTRACT>",
+                      b"</AWARD_OF_CONTRACT><AWARD_OF_CONTRACT><CONTRACT_TITLE><P>Licencje</P>"
+                      b"</CONTRACT_TITLE></AWARD_OF_CONTRACT>", 1)
+    assert parse(two).title is None
