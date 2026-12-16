@@ -226,7 +226,8 @@ class Notice:  # pylint: disable=too-many-instance-attributes
     # Pre-eForms only: the reference number the authority gave the procedure
     # (S-form II.1.1). Kept, indexed and queryable — never the key.
     legacy_procedure_id: str | None = None
-    # Place-of-performance NUTS (from ProcurementProject/RealizedLocation).
+    # Place-of-performance NUTS (eForms: ProcurementProject/RealizedLocation;
+    # legacy TED: PERFORMANCE_NUTS / ORIGINAL_NUTS, else the form's, 0.18).
     nuts: str | None = None
     # ── Raw signals + envelope (0.12) ────────────────────────────────
     # Root `cac:TenderResult/cbc:AwardDate` verbatim, never cleaned.

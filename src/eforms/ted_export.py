@@ -8,8 +8,8 @@ awards, …). The eForms extractors assume a ``<ContractAwardNotice>``
 root with ``cbc:``/``cac:`` UBL elements and find nothing in these.
 
 This module extracts the subset the pipeline consumes — buyer,
-contractors, the (possibly modified) contract value, CPV, notice type —
-from the legacy schema. It is deliberately narrow: modifications are
+contractors, the (possibly modified) contract value, CPV, notice type,
+title, place of performance — from the legacy schema. It is deliberately narrow: modifications are
 what the backfill needs, so the ``F20`` ``INFO_MODIFICATIONS`` value
 block is first-class here.
 
@@ -173,6 +173,49 @@ class _Totals:
     after_raw: str | None = None
 
 
+def _paragraphs(el) -> str | None:
+    """The text of an element written as ``<P>`` paragraphs, one space
+    between them; its whole text when it has none."""
+    if el is None:
+        return None
+    parts = [_text(p) for p in el if etree.QName(p).localname == "P"]
+    joined = " ".join(filter(None, parts)).strip()
+    return joined or _text(el)
+
+
+def _title(form) -> str | None:
+    """The contract's title: ``TITLE`` in the 2014 forms (R2.0.9),
+    ``TITLE_CONTRACT`` in the forms before them (R2.0.7/R2.0.8, published
+    until 2018), each the first of the form, before any lot's. An older
+    award without one names what it awarded in ``CONTRACT_TITLE``: that is
+    the title when it is the only one, never one lot's of several."""
+    found = _text(_first(form, "TITLE")) or _paragraphs(_first(form, "TITLE_CONTRACT"))
+    if found:
+        return found
+    awarded = {t for t in map(_paragraphs, _local(form, "CONTRACT_TITLE")) if t}
+    return awarded.pop() if len(awarded) == 1 else None
+
+
+def _region(code: str | None) -> str | None:
+    """A NUTS code below the country: a bare country (``PL``) says no more
+    than the notice's country does, as on the eForms side."""
+    code = (code or "").strip().upper()
+    return code if len(code) > 2 else None
+
+
+def _performance_nuts(coded, form) -> str | None:
+    """The place of performance as a NUTS region: TED's own coding of it
+    (``PERFORMANCE_NUTS`` from 2016, ``ORIGINAL_NUTS`` before), else what
+    the form says (each lot's ``NUTS`` in the 2014 forms, ``LOCATION_NUTS``
+    before). Never the buyer's address: that is the buyer's ``nuts``."""
+    coded_codes = [el.get("CODE") for name in ("PERFORMANCE_NUTS", "ORIGINAL_NUTS")
+                   for el in _local(coded, name)]
+    places = [_first(d, "NUTS") for d in _local(form, "OBJECT_DESCR")]
+    places += [_first(loc, "NUTS") for loc in _local(form, "LOCATION_NUTS")]
+    form_codes = [el.get("CODE") for el in places if el is not None]
+    return next(filter(None, map(_region, coded_codes + form_codes)), None)
+
+
 def _title_language(form, coded) -> str | None:
     """ISO 639-1 language of the title read from ``form``.
 
@@ -180,7 +223,7 @@ def _title_language(form, coded) -> str | None:
     form :func:`_pick_form` settled on; ``LG_ORIG`` covers an inlined form.
     None when there is no title or neither code is recognisable.
     """
-    if _text(_first(form, "TITLE")) is None:
+    if _title(form) is None:
         return None
     return (to_iso639_1(form.get("LG"))
             or to_iso639_1(_text(_first(coded, "LG_ORIG"))))
@@ -504,9 +547,10 @@ def parse_ted_export(root: etree._Element) -> Notice:
         # their contract identity (decision 2026-09-12).
         publication_number=_ojs_to_pubnum(own_ojs),
         notice_type=notice_type,
-        title=_text(_first(form, "TITLE")),
+        title=_title(form),
         title_lang=_title_language(form, coded),
         cpv_main=cpv.get("CODE") if cpv is not None else None,
+        nuts=_performance_nuts(coded, form),
         issue_date=issue_date,
         publication_date=issue_date,
         buyer_org_id=buyer_org_id,
